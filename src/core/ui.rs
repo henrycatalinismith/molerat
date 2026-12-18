@@ -1,6 +1,8 @@
 use super::{action::Actions, node::Node};
 #[cfg(feature = "atspi")]
 use crate::atspi::Atspi;
+#[cfg(feature = "box")]
+use crate::boxterm::BoxTerm;
 #[cfg(feature = "mcp")]
 use crate::mcp::Endpoint;
 use accesskit::{
@@ -32,6 +34,9 @@ pub struct Molerat<M = ()> {
     /// Optional local endpoint serving semantic snapshots to the MCP facade.
     #[cfg(feature = "mcp")]
     mcp: Option<Endpoint>,
+    /// Optional connection to the Box terminal's accessibility socket.
+    #[cfg(feature = "box")]
+    boxterm: Option<BoxTerm>,
 }
 
 impl<M> Molerat<M> {
@@ -57,6 +62,8 @@ impl<M> Molerat<M> {
             atspi: None,
             #[cfg(feature = "mcp")]
             mcp: None,
+            #[cfg(feature = "box")]
+            boxterm: None,
         }
     }
 
@@ -100,6 +107,32 @@ impl<M> Molerat<M> {
         let mut molerat = Self::new(name);
         molerat.atspi = Some(Atspi::new(None));
         molerat
+    }
+
+    /// Creates an integration handle exposed to the Box terminal, when the app
+    /// is running in a zellij pane inside Box. Otherwise this is the same as
+    /// [`Molerat::new`].
+    #[cfg(feature = "box")]
+    pub fn new_box(name: impl Into<String>) -> Self {
+        let mut molerat = Self::new(name);
+        molerat.boxterm = BoxTerm::connect(&molerat.name);
+        molerat
+    }
+
+    /// Whether the handle is connected to Box.
+    #[cfg(feature = "box")]
+    pub fn is_box_connected(&self) -> bool {
+        self.boxterm.is_some()
+    }
+
+    /// Sets a callback run, on another thread, whenever an action request
+    /// arrives, so an app blocked waiting for input can wake up and call
+    /// [`Molerat::messages`].
+    #[cfg(feature = "box")]
+    pub fn set_waker(&self, wake: impl Fn() + Send + 'static) {
+        if let Some(boxterm) = &self.boxterm {
+            boxterm.set_waker(Box::new(wake));
+        }
     }
 
     /// Updates whether the AT-SPI application window is focused.
@@ -284,6 +317,16 @@ impl<M> Molerat<M> {
                 self.handle_action(request);
             }
         }
+        #[cfg(feature = "box")]
+        {
+            let requests = self
+                .boxterm
+                .as_ref()
+                .map_or_else(Vec::new, BoxTerm::drain_actions);
+            for request in requests {
+                self.handle_action(request);
+            }
+        }
         self.messages.drain(..)
     }
 
@@ -296,6 +339,10 @@ impl<M> Molerat<M> {
         #[cfg(feature = "atspi")]
         if let Some(atspi) = &mut self.atspi {
             atspi.update(&update);
+        }
+        #[cfg(feature = "box")]
+        if let Some(boxterm) = &mut self.boxterm {
+            boxterm.update(&update);
         }
         self.last_update = Some(update);
     }

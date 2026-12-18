@@ -24,6 +24,7 @@ rust-version = "1.88.0"
 [features]
 default = []
 atspi = ["dep:accesskit_unix"]
+box = ["accesskit/serde", "dep:serde", "dep:serde_json"]
 mcp = [
     "accesskit/schemars",
     "dep:dirs",

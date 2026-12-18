@@ -7,6 +7,8 @@ mod core;
 
 #[cfg(feature = "atspi")]
 mod atspi;
+#[cfg(feature = "box")]
+mod boxterm;
 #[cfg(feature = "mcp")]
 mod mcp;
 
